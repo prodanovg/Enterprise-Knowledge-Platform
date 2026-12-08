@@ -6,15 +6,16 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from dotenv import load_dotenv
+from pipeline_v3 import PipelineConfig, run_distiller_star
 load_dotenv()
 
-app = FastAPI(title="Mock document processing service")
+app = FastAPI(title="PDF Distiller + STAR processing service")
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 DOTNET_API_BASE_URL = os.getenv("DOTNET_API_BASE_URL", "http://localhost:5182").rstrip("/")
 PROCESSING_RESULT_PATH = os.getenv("PROCESSING_RESULT_PATH", "/api/ProcessingJob/{processing_job_id}/result")
-MOCK_DELAY_SECONDS = float(os.getenv("MOCK_DELAY_SECONDS", "2"))
+PROCESSING_DELAY_SECONDS = float(os.getenv("PROCESSING_DELAY_SECONDS", "0"))
 DOTNET_API_KEY = os.getenv("DOTNET_API_KEY", "")
 
 
@@ -42,21 +43,25 @@ async def process_document(
 
     logger.info("Processing started: processingJobId=%s documentId=%s filename=%s",
                 processing_job_id, document_id, Path(file.filename).name)
-    await file.read()  # Verify upload arrival; never log the contents.
-    await asyncio.sleep(MOCK_DELAY_SECONDS)
+    document_bytes = await file.read()  # Verify upload arrival; never log the contents.
+    if PROCESSING_DELAY_SECONDS > 0:
+        await asyncio.sleep(PROCESSING_DELAY_SECONDS)
 
-    result = {
-        "semanticBlocks": [
-            {"text": "Machine learning is a field of artificial intelligence.", "blockIndex": 0, "page": 1},
-            {"text": "Artificial intelligence processes data.", "blockIndex": 1, "page": 1},
-        ],
-        "triples": [
-            {"subject": "Machine Learning", "predicate": "is a field of", "object": "Artificial Intelligence",
-             "confidence": 0.99, "status": 1, "semanticBlockIndex": 0},
-            {"subject": "Artificial Intelligence", "predicate": "processes", "object": "data",
-             "confidence": 0.98, "status": 1, "semanticBlockIndex": 1},
-        ],
-    }
+    try:
+        result = await asyncio.to_thread(
+            run_distiller_star,
+            document_bytes,
+            file.filename,
+            PipelineConfig(
+                model=os.getenv("OLLAMA_MODEL", "qwen3:8b"),
+                ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+                num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "2048")),
+                prefer_gpu=True,
+            ),
+        )
+    except Exception as exc:
+        logger.exception("Pipeline failed for processingJobId=%s: %s", processing_job_id, exc)
+        raise HTTPException(status_code=502, detail="PDF Distiller + STAR pipeline failed") from exc
     try:
         await send_processing_result(processing_job_id, result)
     except (httpx.HTTPError, RuntimeError) as exc:

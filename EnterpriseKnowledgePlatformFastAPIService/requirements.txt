@@ -3,3 +3,10 @@ uvicorn[standard]
 httpx
 python-multipart
 python-dotenv
+PyMuPDF
+torch
+transformers
+sentence-transformers
+langchain-core
+langchain-ollama
+itext2kg==1.1.0

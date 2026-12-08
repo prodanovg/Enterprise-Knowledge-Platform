@@ -12,6 +12,14 @@ class FakeResponse:
 
 
 class CallbackTests(unittest.TestCase):
+    PIPELINE_RESULT = {
+        "semanticBlocks": [
+            {"text": "Machine learning is a field of artificial intelligence.", "blockIndex": 0, "page": 1},
+            {"text": "Artificial intelligence processes data.", "blockIndex": 1, "page": 1},
+        ],
+        "triples": [{"subject": "Machine Learning"}, {"subject": "Artificial Intelligence"}],
+    }
+
     def test_callback_sends_configured_api_key_and_payload(self):
         client = AsyncMock()
         client.post.return_value = FakeResponse()
@@ -34,7 +42,8 @@ class CallbackTests(unittest.TestCase):
 
         async def run_test():
             with patch.object(main, "DOTNET_API_KEY", "test-key"), \
-                 patch.object(main, "MOCK_DELAY_SECONDS", 0), \
+                 patch.object(main, "PROCESSING_DELAY_SECONDS", 0), \
+                 patch.object(main, "run_distiller_star", return_value=self.PIPELINE_RESULT), \
                  patch.object(main, "send_processing_result", callback):
                 transport = httpx.ASGITransport(app=main.app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -70,7 +79,8 @@ class CallbackTests(unittest.TestCase):
 
         async def run_test():
             with patch.object(main, "DOTNET_API_KEY", "secret-key"), \
-                 patch.object(main, "MOCK_DELAY_SECONDS", 0), \
+                 patch.object(main, "PROCESSING_DELAY_SECONDS", 0), \
+                 patch.object(main, "run_distiller_star", return_value=self.PIPELINE_RESULT), \
                  patch.object(main, "send_processing_result", callback):
                 transport = httpx.ASGITransport(app=main.app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
